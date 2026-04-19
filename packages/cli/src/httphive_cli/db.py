@@ -1,3 +1,4 @@
+from datetime import datetime
 from pathlib import Path
 
 from sqlalchemy import create_engine
@@ -48,22 +49,43 @@ def add_entry(
     response_headers: dict | None = None,
     response_body: str | None = None,
     response_time_ms: float | None = None,
-) -> Entry:
-    entry = Entry(
-        url=url,
-        method=method,
-        headers=headers,
-        query_params=query_params,
-        tags=tags,
-        notes=notes or "",
-        request_body=request_body,
-        response_status=response_status,
-        response_headers=response_headers,
-        response_body=response_body,
-        response_time_ms=response_time_ms,
-    )
+    skip_duplicates: bool = True,
+) -> Entry | None:
     session = get_session()
     try:
+        existing = session.query(Entry).filter(Entry.url == url).first()
+        if existing:
+            if skip_duplicates:
+                return None
+            existing.method = method
+            existing.headers = headers
+            existing.query_params = query_params
+            existing.tags = tags
+            existing.notes = notes or ""
+            existing.request_body = request_body
+            existing.response_status = response_status
+            existing.response_headers = response_headers
+            existing.response_body = response_body
+            existing.response_time_ms = response_time_ms
+            existing.updated_at = datetime.utcnow()
+            existing.synced_at = None
+            session.commit()
+            session.refresh(existing)
+            return existing
+
+        entry = Entry(
+            url=url,
+            method=method,
+            headers=headers,
+            query_params=query_params,
+            tags=tags,
+            notes=notes or "",
+            request_body=request_body,
+            response_status=response_status,
+            response_headers=response_headers,
+            response_body=response_body,
+            response_time_ms=response_time_ms,
+        )
         session.add(entry)
         session.commit()
         session.refresh(entry)
@@ -115,3 +137,22 @@ def get_entry_by_url(url: str) -> Entry | None:
         return session.query(Entry).filter(Entry.url == url).first()
     finally:
         session.close()
+
+
+def get_entries_by_url(url: str) -> list[Entry]:
+    """Get all entries matching URL (returns list for duplicates)."""
+    session = get_session()
+    try:
+        return session.query(Entry).filter(Entry.url == url).all()
+    finally:
+        session.close()
+
+
+def wipe_database() -> bool:
+    """Delete the entire database file."""
+    from .config import config
+    db_path = Path(config.database_path)
+    if db_path.exists():
+        db_path.unlink()
+        return True
+    return False

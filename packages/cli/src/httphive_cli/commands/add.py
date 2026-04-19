@@ -131,6 +131,7 @@ def add_command(url, method, header, tag, note, probe, quiet):
     db.init_db()
 
     tags_list = list(tag) if tag else None
+    skipped_count = 0
 
     for url in urls_to_add:
         response_data = None
@@ -152,6 +153,12 @@ def add_command(url, method, header, tag, note, probe, quiet):
             response_body=response_data["body"] if response_data else None,
             response_time_ms=response_data["time_ms"] if response_data else None,
         )
+
+        if entry is None:
+            skipped_count += 1
+            if not quiet:
+                console.print(f"[dim]Skipped duplicate: {escape(url)}[/dim]")
+            continue
 
         if not quiet:
             console.print()
@@ -186,8 +193,12 @@ def add_command(url, method, header, tag, note, probe, quiet):
             console.print(f"\n[dim]ID:[/dim]  [white]{entry.id}[/white]")
             console.print("[dim green]✓ Entry saved to local database[/dim green]\n")
 
+    added_count = len(urls_to_add) - skipped_count
     if len(urls_to_add) > 1 and not quiet:
-        console.print(f"[dim]Added {len(urls_to_add)} entries[/dim]")
+        if skipped_count > 0:
+            console.print(f"[dim]Added {added_count} entries ({skipped_count} skipped duplicates)[/dim]")
+        else:
+            console.print(f"[dim]Added {added_count} entries[/dim]")
 
 
 def probe_url(url: str, method: str, headers: dict | None) -> dict | None:
