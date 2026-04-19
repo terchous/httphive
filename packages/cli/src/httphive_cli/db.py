@@ -156,3 +156,35 @@ def wipe_database() -> bool:
         db_path.unlink()
         return True
     return False
+
+
+def list_entries_since(since: datetime) -> list[Entry]:
+    """Get entries modified since a specific timestamp."""
+    session = get_session()
+    try:
+        return (
+            session.query(Entry)
+            .filter(Entry.updated_at > since)
+            .order_by(Entry.updated_at.desc())
+            .all()
+        )
+    finally:
+        session.close()
+
+
+def get_last_sync() -> datetime | None:
+    """Get the last sync timestamp from config."""
+    from .config import config
+    last_sync_str = config.get("last_sync", "sync")
+    if last_sync_str:
+        return datetime.fromisoformat(last_sync_str)
+    return None
+
+
+def set_last_sync(since: datetime) -> None:
+    """Set the last sync timestamp in config."""
+    from .config import config
+    if "sync" not in config._config:
+        config._config["sync"] = {}
+    config._config["sync"]["last_sync"] = since.isoformat()
+    config._save()

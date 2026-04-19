@@ -43,15 +43,24 @@ class Config:
 
     @property
     def server_url(self) -> str:
+        env_url = os.environ.get("HTTPHIVE_SERVER_URL")
+        if env_url:
+            return env_url
         return self.get("server_url", "default") or "https://api.httphive.io"
 
     @property
     def database_path(self) -> str:
+        env_path = os.environ.get("HTTPHIVE_DATABASE_PATH")
+        if env_path:
+            return env_path
         default_path = str(Path.home() / ".config" / "httphive" / "httphive.db")
         return self.get("database_path", "default") or default_path
 
     @property
     def api_key(self) -> str:
+        env_key = os.environ.get("API_KEY")
+        if env_key:
+            return env_key
         return self.get("api_key", "default") or ""
 
 
