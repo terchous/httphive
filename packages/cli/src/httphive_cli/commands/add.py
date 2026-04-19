@@ -1,29 +1,36 @@
 import sys
-from urllib.parse import urlparse, parse_qs
 
 import click
 import httpx
 from rich.console import Console
+from rich.markup import escape
 from rich.panel import Panel
 
 from .. import db
 
 
 console = Console()
+err_console = Console(stderr=True)
 
 
-def validate_url(url: str) -> str:
+def validate_url(url: str) -> str | None:
     try:
-        parsed = urlparse(url)
+        cleaned = url.rstrip("`\n\r\t ")
+        if not cleaned:
+            return None
+        parsed = httpx.URL(cleaned)
         if parsed.scheme not in ("http", "https"):
-            raise click.BadParameter("URL must start with http:// or https://")
-        if not parsed.netloc and not parsed.path:
-            raise click.BadParameter("URL must include a host")
-        return url
-    except click.BadParameter:
-        raise
-    except Exception as e:
-        raise click.BadParameter(str(e))
+            return None
+        return str(parsed)
+    except (httpx.InvalidURL, Exception):
+        return None
+
+
+def validate_url_strict(url: str) -> str:
+    result = validate_url(url)
+    if result is None:
+        raise click.BadParameter(f"Invalid URL: {url}")
+    return result
 
 
 def parse_header(ctx, param, value):
@@ -85,18 +92,34 @@ def add_command(url, method, header, tag, note, probe):
     urls_to_add = []
 
     if url:
-        urls_to_add = [validate_url(url)]
+        validated = validate_url_strict(url)
+        if validated:
+            urls_to_add = [validated]
     elif not sys.stdin.isatty():
         stdin_urls = read_urls_from_stdin()
         if not stdin_urls:
-            console.print("[red]Error: No URLs provided in stdin[/red]", err=True)
+            err_console.print("[red]Error: No URLs provided in stdin[/red]")
             raise click.Abort()
-        urls_to_add = [validate_url(u) for u in stdin_urls]
+        valid_urls = []
+        invalid_count = 0
+        for u in stdin_urls:
+            validated = validate_url(u)
+            if validated:
+                valid_urls.append(validated)
+            else:
+                invalid_count += 1
+        if invalid_count > 0:
+            err_console.print(f"[yellow]Skipped {invalid_count} invalid URLs[/yellow]")
+        urls_to_add = valid_urls
     else:
-        console.print("[yellow]Error: URL required. Provide as argument or pipe URLs via stdin.[/yellow]", err=True)
+        err_console.print("[yellow]Error: URL required. Provide as argument or pipe URLs via stdin.[/yellow]")
         console.print("\n[dim]Examples:[/dim]")
         console.print("  httphive add https://api.example.com")
         console.print("  cat urls.txt | httphive add")
+        raise click.Abort()
+
+    if not urls_to_add:
+        err_console.print("[yellow]No valid URLs to add[/yellow]")
         raise click.Abort()
 
     db.init_db()
@@ -108,8 +131,8 @@ def add_command(url, method, header, tag, note, probe):
         if probe:
             response_data = probe_url(url, method, header)
 
-        parsed = urlparse(url)
-        params = parse_qs(parsed.query) if parsed.query else None
+        parsed = httpx.URL(url)
+        params = dict(parsed.params) if parsed.params else None
 
         entry = db.add_entry(
             url=url,
@@ -126,7 +149,7 @@ def add_command(url, method, header, tag, note, probe):
 
         console.print()
         console.print(Panel.fit(
-            f"[bold cyan]{method}[/bold cyan]  [white]{url}[/white]",
+            f"[bold cyan]{method}[/bold cyan]  [white]{escape(url)}[/white]",
             title="[bold green]+ Added Entry[/bold green]",
             border_style="green",
         ))
