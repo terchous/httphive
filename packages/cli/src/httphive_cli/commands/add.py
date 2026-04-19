@@ -88,7 +88,13 @@ def read_urls_from_stdin() -> list[str]:
     default=False,
     help="Send a live request and show the response status",
 )
-def add_command(url, method, header, tag, note, probe):
+@click.option(
+    "--quiet", "-q",
+    is_flag=True,
+    default=False,
+    help="Suppress per-entry output (useful for piping)",
+)
+def add_command(url, method, header, tag, note, probe, quiet):
     urls_to_add = []
 
     if url:
@@ -147,39 +153,40 @@ def add_command(url, method, header, tag, note, probe):
             response_time_ms=response_data["time_ms"] if response_data else None,
         )
 
-        console.print()
-        console.print(Panel.fit(
-            f"[bold cyan]{method}[/bold cyan]  [white]{escape(url)}[/white]",
-            title="[bold green]+ Added Entry[/bold green]",
-            border_style="green",
-        ))
+        if not quiet:
+            console.print()
+            console.print(Panel.fit(
+                f"[bold cyan]{method}[/bold cyan]  [white]{escape(url)}[/white]",
+                title="[bold green]+ Added Entry[/bold green]",
+                border_style="green",
+            ))
 
-        if tags_list:
-            tag_str = "  ".join(f"[bold white on blue] {t} [/bold white on blue]" for t in tags_list)
-            console.print(f"\n[dim]Tags:[/dim]  {tag_str}")
+            if tags_list:
+                tag_str = "  ".join(f"[bold white on blue] {t} [/bold white on blue]" for t in tags_list)
+                console.print(f"\n[dim]Tags:[/dim]  {tag_str}")
 
-        if note:
-            console.print(f"\n[dim]Note:[/dim]  [italic]{note}[/italic]")
+            if note:
+                console.print(f"\n[dim]Note:[/dim]  [italic]{note}[/italic]")
 
-        if response_data:
-            status = response_data["status"]
-            if status < 300:
-                colour = "green"
-            elif status < 400:
-                colour = "yellow"
-            else:
-                colour = "red"
+            if response_data:
+                status = response_data["status"]
+                if status < 300:
+                    colour = "green"
+                elif status < 400:
+                    colour = "yellow"
+                else:
+                    colour = "red"
 
-            console.print(
-                f"\n[dim]Probe:[/dim]  "
-                f"[bold {colour}]HTTP {status}[/bold {colour}]  "
-                f"[dim]{response_data['time_ms']/1000:.2f}s[/dim]"
-            )
+                console.print(
+                    f"\n[dim]Probe:[/dim]  "
+                    f"[bold {colour}]HTTP {status}[/bold {colour}]  "
+                    f"[dim]{response_data['time_ms']/1000:.2f}s[/dim]"
+                )
 
-        console.print(f"\n[dim]ID:[/dim]  [white]{entry.id}[/white]")
-        console.print("[dim green]✓ Entry saved to local database[/dim green]\n")
+            console.print(f"\n[dim]ID:[/dim]  [white]{entry.id}[/white]")
+            console.print("[dim green]✓ Entry saved to local database[/dim green]\n")
 
-    if len(urls_to_add) > 1:
+    if len(urls_to_add) > 1 and not quiet:
         console.print(f"[dim]Added {len(urls_to_add)} entries[/dim]")
 
 

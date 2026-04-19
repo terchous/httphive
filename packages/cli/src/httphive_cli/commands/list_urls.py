@@ -2,6 +2,7 @@ import json
 
 import click
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
 from .. import db
@@ -32,7 +33,13 @@ console = Console()
     is_flag=True,
     help="Output plain URLs only (for piping)",
 )
-def list_urls(tag, search, format, plain):
+@click.option(
+    "--quiet", "-q",
+    is_flag=True,
+    default=False,
+    help="Suppress summary output",
+)
+def list_urls(tag, search, format, plain, quiet):
     """List URLs in the httphive collection.
 
     \b
@@ -61,7 +68,8 @@ def list_urls(tag, search, format, plain):
     if output_format == "url":
         for entry in entries:
             click.echo(entry.url)
-        console.print(f"\n[dim]Total: {len(entries)} entries[/dim]")
+        if not quiet:
+            console.print(f"\n[dim]Total: {len(entries)} entries[/dim]")
         return
 
     if not entries:
@@ -79,14 +87,15 @@ def list_urls(tag, search, format, plain):
         tags = ", ".join(entry.tags) if entry.tags else "-"
 
         table.add_row(
-            entry.url,
+            escape(entry.url),
             entry.method,
             status,
             tags,
         )
 
     console.print(table)
-    console.print(f"\n[dim]Total: {len(entries)} entries[/dim]")
+    if not quiet:
+        console.print(f"\n[dim]Total: {len(entries)} entries[/dim]")
 
-    console.print("\n[dim]To pipe URLs to another tool:[/dim]")
-    console.print("  httphive list --plain | httpx")
+        console.print("\n[dim]To pipe URLs to another tool:[/dim]")
+        console.print("  httphive list --plain | httpx")
