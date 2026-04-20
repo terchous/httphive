@@ -2,6 +2,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Protocol
 
+ANSI_PATTERN = re.compile(r"\x1b\[[0-9;]*m")
+
 
 @dataclass
 class ParsedResult:
@@ -14,9 +16,14 @@ class ParsedResult:
     source: str = ""
 
 
+def strip_ansi(text: str) -> str:
+    """Remove ANSI color codes from text."""
+    return ANSI_PATTERN.sub("", text)
+
+
 def extract_url_and_suffix(text: str) -> tuple[str | None, str]:
     """Extract URL and suffix from text like 'URL [SUCCESS] [200]'."""
-    text = text.strip()
+    text = strip_ansi(text).strip()
     if not text:
         return None, ""
     if text.startswith("["):

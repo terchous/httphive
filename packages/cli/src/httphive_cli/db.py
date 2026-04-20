@@ -103,7 +103,13 @@ def add_entry(
         session.close()
 
 
-def list_entries(tag: str | None = None, search: str | None = None) -> list[Entry]:
+def list_entries(
+    tag: str | None = None,
+    search: str | None = None,
+    probe: str | None = None,
+    status: int | None = None,
+    method: str | None = None,
+) -> list[Entry]:
     session = get_session()
     try:
         query = session.query(Entry)
@@ -114,6 +120,12 @@ def list_entries(tag: str | None = None, search: str | None = None) -> list[Entr
             query = query.filter(
                 (Entry.url.ilike(search_lower)) | (Entry.notes.ilike(search_lower))
             )
+        if probe:
+            query = query.filter(Entry.probe_result == probe.upper())
+        if status:
+            query = query.filter(Entry.response_status == status)
+        if method:
+            query = query.filter(Entry.working_methods.contains(method.upper()))
         return query.order_by(Entry.created_at.desc()).all()
     finally:
         session.close()

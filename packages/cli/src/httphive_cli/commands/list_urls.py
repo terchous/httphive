@@ -23,6 +23,22 @@ console = Console()
     help="Search in URL and notes",
 )
 @click.option(
+    "--probe", "-p",
+    metavar="RESULT",
+    help="Filter by probe result (SUCCESS, ERROR)",
+)
+@click.option(
+    "--status",
+    metavar="CODE",
+    type=int,
+    help="Filter by HTTP status code",
+)
+@click.option(
+    "--method", "-m",
+    metavar="METHOD",
+    help="Filter by working method (GET, POST, etc.)",
+)
+@click.option(
     "--format", "-f",
     type=click.Choice(["table", "url", "json", "plain"], case_sensitive=False),
     default="table",
@@ -39,19 +55,21 @@ console = Console()
     default=False,
     help="Suppress summary output",
 )
-def list_urls(tag, search, format, plain, quiet):
+def list_urls(tag, search, probe, status, method, format, plain, quiet):
     """List URLs in the httphive collection.
 
     \b
     Examples:
       httphive list
       httphive list --tag api
-      httphive list --search users
+      httphive list --probe SUCCESS
+      httphive list --status 200
+      httphive list --method GET
       httphive list --plain | httpx
     """
     db.init_db()
 
-    entries = db.list_entries(tag=tag, search=search)
+    entries = db.list_entries(tag=tag, search=search, probe=probe, status=status, method=method)
 
     output_format = "plain" if plain else format
 
