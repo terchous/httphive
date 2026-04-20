@@ -7,6 +7,7 @@ from rich.markup import escape
 from rich.panel import Panel
 
 from .. import db
+from ..parsers import ParserRegistry, ParsedResult
 
 
 console = Console()
@@ -45,13 +46,20 @@ def parse_header(ctx, param, value):
     return headers
 
 
-def read_urls_from_stdin() -> list[str]:
-    urls = []
+def read_urls_from_stdin() -> list[tuple[str, ParsedResult | None]]:
+    results = []
     for line in sys.stdin:
         line = line.strip()
-        if line and not line.startswith("#"):
-            urls.append(line)
-    return urls
+        if not line or line.startswith("#"):
+            continue
+        parsed = ParserRegistry.parse(line)
+        if parsed:
+            results.append((parsed.url, parsed))
+        else:
+            validated = validate_url(line)
+            if validated:
+                results.append((validated, None))
+    return results
 
 
 @click.command("add")
@@ -94,34 +102,32 @@ def read_urls_from_stdin() -> list[str]:
     default=False,
     help="Suppress per-entry output (useful for piping)",
 )
-def add_command(url, method, header, tag, note, probe, quiet):
+@click.option(
+    "--force", "-f",
+    is_flag=True,
+    default=False,
+    help="Update existing entries with new probe data",
+)
+def add_command(url, method, header, tag, note, probe, quiet, force):
     urls_to_add = []
 
     if url:
         validated = validate_url_strict(url)
         if validated:
-            urls_to_add = [validated]
+            urls_to_add = [(validated, None)]
     elif not sys.stdin.isatty():
         stdin_urls = read_urls_from_stdin()
         if not stdin_urls:
             err_console.print("[red]Error: No URLs provided in stdin[/red]")
             raise click.Abort()
-        valid_urls = []
-        invalid_count = 0
-        for u in stdin_urls:
-            validated = validate_url(u)
-            if validated:
-                valid_urls.append(validated)
-            else:
-                invalid_count += 1
-        if invalid_count > 0:
-            err_console.print(f"[yellow]Skipped {invalid_count} invalid URLs[/yellow]")
-        urls_to_add = valid_urls
+        urls_to_add = stdin_urls
     else:
         err_console.print("[yellow]Error: URL required. Provide as argument or pipe URLs via stdin.[/yellow]")
         console.print("\n[dim]Examples:[/dim]")
         console.print("  httphive add https://api.example.com")
         console.print("  cat urls.txt | httphive add")
+        console.print("  httpx -sc -probe -l urls.txt | httphive add")
+        console.print("  httpx -sc -probe -l urls.txt | httphive add --force")
         raise click.Abort()
 
     if not urls_to_add:
@@ -133,13 +139,21 @@ def add_command(url, method, header, tag, note, probe, quiet):
     tags_list = list(tag) if tag else None
     skipped_count = 0
 
-    for url in urls_to_add:
+    for url, parsed in urls_to_add:
         response_data = None
         if probe:
             response_data = probe_url(url, method, header)
 
-        parsed = httpx.URL(url)
-        params = dict(parsed.params) if parsed.params else None
+        parsed_url = httpx.URL(url)
+        params = dict(parsed_url.params) if parsed_url.params else None
+
+        response_status = parsed.status_code if parsed else None
+        if response_data:
+            response_status = response_data["status"]
+
+        probe_result = parsed.probe_result if parsed else None
+        working_methods = parsed.working_methods if parsed else None
+        severity = parsed.severity if parsed else None
 
         entry = db.add_entry(
             url=url,
@@ -148,10 +162,14 @@ def add_command(url, method, header, tag, note, probe, quiet):
             query_params=params,
             tags=tags_list,
             notes=note,
-            response_status=response_data["status"] if response_data else None,
+            response_status=response_status,
             response_headers=response_data["headers"] if response_data else None,
             response_body=response_data["body"] if response_data else None,
             response_time_ms=response_data["time_ms"] if response_data else None,
+            probe_result=probe_result,
+            working_methods=working_methods,
+            severity=severity,
+            force=force,
         )
 
         if entry is None:
@@ -174,6 +192,19 @@ def add_command(url, method, header, tag, note, probe, quiet):
 
             if note:
                 console.print(f"\n[dim]Note:[/dim]  [italic]{note}[/italic]")
+
+            if parsed and parsed.source != "plain":
+                source_info = f"[dim]Source:[/dim]  {parsed.source}"
+                if parsed.probe_result:
+                    colour = "green" if parsed.probe_result == "SUCCESS" else "red"
+                    source_info += f"  [{colour}]{parsed.probe_result}[/{colour}]"
+                if parsed.status_code:
+                    source_info += f"  [bold white]{parsed.status_code}[/bold white]"
+                if parsed.working_methods:
+                    source_info += f"  [cyan]{', '.join(parsed.working_methods)}[/cyan]"
+                if parsed.severity:
+                    source_info += f"  [yellow]{parsed.severity}[/yellow]"
+                console.print(source_info)
 
             if response_data:
                 status = response_data["status"]

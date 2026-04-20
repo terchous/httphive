@@ -13,9 +13,10 @@ err_console = Console(stderr=True)
 @click.command("sync")
 @click.option("--push", "-p", is_flag=True, help="Push local entries to server")
 @click.option("--pull", is_flag=True, help="Pull entries from server to local")
+@click.option("--full", "-f", is_flag=True, help="Sync all entries, ignoring last sync timestamp")
 @click.option("--dry-run", "-n", is_flag=True, help="Preview what would be synced")
 @click.option("--quiet", "-q", is_flag=True, help="Suppress output")
-def sync_command(push, pull, dry_run, quiet):
+def sync_command(push, pull, full, dry_run, quiet):
     """Sync entries between local database and remote server.
 
     \b
@@ -27,6 +28,7 @@ def sync_command(push, pull, dry_run, quiet):
       httphive sync              # Bidirectional sync
       httphive sync --push       # Push local to server
       httphive sync --pull       # Pull from server
+      httphive sync --pull --full # Pull all entries from server
       httphive sync --dry-run    # Preview changes
     """
     db.init_db()
@@ -72,10 +74,14 @@ def sync_command(push, pull, dry_run, quiet):
 
     elif pull:
         if not quiet:
-            console.print("[dim]Fetching entries from server...[/dim]")
+            fetch_since = None if full else last_sync
+            if fetch_since:
+                console.print("[dim]Fetching entries modified since last sync...[/dim]")
+            else:
+                console.print("[dim]Fetching all entries from server...[/dim]")
 
         try:
-            remote_entries = api.api_client.get_entries(since=last_sync)
+            remote_entries = api.api_client.get_entries(since=None if full else last_sync)
         except Exception as e:
             err_console.print(f"[red]Pull failed: {e}[/red]")
             raise click.Abort()
@@ -97,7 +103,7 @@ def sync_command(push, pull, dry_run, quiet):
         for re in remote_entries:
             existing = db.get_entry_by_url(re["url"])
             if existing:
-                if last_sync and existing.updated_at > last_sync:
+                if not full and last_sync and existing.updated_at.replace(tzinfo=None) > last_sync.replace(tzinfo=None):
                     continue
                 existing.method = re.get("method", "GET")
                 existing.headers = re.get("headers")

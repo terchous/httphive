@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 from sqlalchemy import create_engine
@@ -49,13 +49,16 @@ def add_entry(
     response_headers: dict | None = None,
     response_body: str | None = None,
     response_time_ms: float | None = None,
-    skip_duplicates: bool = True,
+    probe_result: str | None = None,
+    working_methods: list[str] | None = None,
+    severity: str | None = None,
+    force: bool = False,
 ) -> Entry | None:
     session = get_session()
     try:
         existing = session.query(Entry).filter(Entry.url == url).first()
         if existing:
-            if skip_duplicates:
+            if not force:
                 return None
             existing.method = method
             existing.headers = headers
@@ -67,7 +70,10 @@ def add_entry(
             existing.response_headers = response_headers
             existing.response_body = response_body
             existing.response_time_ms = response_time_ms
-            existing.updated_at = datetime.utcnow()
+            existing.probe_result = probe_result
+            existing.working_methods = working_methods
+            existing.severity = severity
+            existing.updated_at = datetime.now(timezone.utc)
             existing.synced_at = None
             session.commit()
             session.refresh(existing)
@@ -85,6 +91,9 @@ def add_entry(
             response_headers=response_headers,
             response_body=response_body,
             response_time_ms=response_time_ms,
+            probe_result=probe_result,
+            working_methods=working_methods,
+            severity=severity,
         )
         session.add(entry)
         session.commit()
@@ -177,7 +186,8 @@ def get_last_sync() -> datetime | None:
     from .config import config
     last_sync_str = config.get("last_sync", "sync")
     if last_sync_str:
-        return datetime.fromisoformat(last_sync_str)
+        dt = datetime.fromisoformat(last_sync_str)
+        return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt
     return None
 
 
